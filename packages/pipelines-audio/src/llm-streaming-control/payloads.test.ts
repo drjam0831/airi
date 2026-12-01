@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { normalizeActPayload } from './payloads'
+import { activeEmotionOf, normalizeActPayload } from './payloads'
 
 describe('normalizeActPayload', () => {
   it('normalizes object emotion and motion from ACT payloads', () => {
@@ -47,5 +47,30 @@ describe('normalizeActPayload', () => {
 
   it('normalizes a null expression as an explicit reset', () => {
     expect(normalizeActPayload({ expression: null })).toEqual({ expression: null })
+  })
+})
+
+describe('activeEmotionOf', () => {
+  it('reads the emotion of the last ACT token that sets one', () => {
+    expect(activeEmotionOf([
+      '<|ACT {"emotion":"happy"}|>',
+      '<|DELAY 1|>',
+      '<|ACT {"emotion":{"name":"sad","intensity":0.4}}|>',
+    ])).toEqual({ name: 'sad', intensity: 0.4 })
+  })
+
+  it('keeps the emotion across tokens that do not set a supported one', () => {
+    expect(activeEmotionOf([
+      '<|ACT {"emotion":"curious"}|>',
+      '<|ACT {"motion":"nod"}|>',
+      '<|ACT {"emotion":"sleepy"}|>',
+      '<|ACT {broken|>',
+      '<|DELAY 2|>',
+    ])).toEqual({ name: 'curious', intensity: 1 })
+  })
+
+  it('reads no emotion before the first ACT token sets one', () => {
+    expect(activeEmotionOf([])).toBeUndefined()
+    expect(activeEmotionOf(['<|DELAY 1|>', '<|ACT {"motion":"nod"}|>'])).toBeUndefined()
   })
 })

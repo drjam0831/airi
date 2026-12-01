@@ -1,5 +1,5 @@
 export { createStreamingControlParser } from './controller'
-export { normalizeActPayload } from './payloads'
+export { activeEmotionOf, normalizeActPayload } from './payloads'
 export type {
   NormalizedActPayload,
   StreamingControlEmotion,

@@ -581,9 +581,12 @@ chatHookCleanups.push(onStreamEnd(async (context) => {
   void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
 }))
 
-chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
+chatHookCleanups.push(onAssistantResponseEnd(async (message, context) => {
   if (!holdsVoice(context))
     return
+  // The chat view hides special tokens such as ACT and DELAY. The raw reply shows which tokens the model sent, so
+  // it explains the expression and the speech emotion of each segment.
+  console.info(`[Stage] LLM reply of turn ${context.turnId}:\n${message}`)
   void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
 }))
 

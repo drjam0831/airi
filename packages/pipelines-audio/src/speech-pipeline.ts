@@ -133,6 +133,8 @@ export function createSpeechPipeline<TAudio>(options: SpeechPipelineOptions<TAud
     const segmentStream = segmenter(tokenStream, { streamId: intent.streamId, intentId: intent.intentId, turnId: intent.turnId })
     const completedRequests = new Map<number, TtsResult<TAudio> | null>()
     const inFlightTasks = new Set<Promise<void>>()
+    // TTS runs before playback reaches a special token, so each request carries the tokens that came before its text.
+    const precedingSpecials: string[] = []
     let nextRequestSequence = 0
     let nextSequenceToSchedule = 0
 
@@ -273,6 +275,7 @@ export function createSpeechPipeline<TAudio>(options: SpeechPipelineOptions<TAud
         context.emit(speechPipelineEventMap.onSegment, value)
 
         if (value.text === '' && value.special) {
+          precedingSpecials.push(value.special)
           enqueueSpecial(value)
           continue
         }
@@ -285,10 +288,14 @@ export function createSpeechPipeline<TAudio>(options: SpeechPipelineOptions<TAud
           sequence: nextRequestSequence++,
           text: value.text,
           special: value.special,
+          precedingSpecials: [...precedingSpecials],
           reason: value.reason,
           priority: intent.priority,
           createdAt: Date.now(),
         }
+        // The special token of a segment follows its text, so it applies from the next request.
+        if (value.special)
+          precedingSpecials.push(value.special)
 
         context.emit(speechPipelineEventMap.onTtsRequest, request)
         createTtsTask(request)

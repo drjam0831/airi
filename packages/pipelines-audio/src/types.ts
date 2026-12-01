@@ -33,6 +33,11 @@ export interface TtsRequest {
   sequence: number
   text: string
   special: string | null
+  /**
+   * The special tokens of the intent that came before this text, in order. `special` is the token after the text.
+   * A TTS provider reads from them the state that applies to this text, for example the emotion of the last ACT token.
+   */
+  precedingSpecials: readonly string[]
   /** Chunker boundary that produced this text. Tracing uses it to explain synthesis latency. */
   reason: TextSegment['reason']
   priority: number

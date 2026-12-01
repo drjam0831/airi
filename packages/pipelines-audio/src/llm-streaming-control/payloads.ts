@@ -1,3 +1,5 @@
+import { tokenAct } from './parsers/act'
+
 /**
  * Supported emotion values emitted through ACT tokens.
  *
@@ -214,4 +216,31 @@ export function normalizeActPayload(
     ...(expression !== undefined && { expression }),
     ...(motion && { motion }),
   }
+}
+
+const actParser = tokenAct()
+
+/**
+ * Reads the emotion that applies after a sequence of special tokens.
+ *
+ * An ACT token sets the emotion from its position until another ACT token sets a new one. The last ACT token with a
+ * supported emotion gives the result. Other tokens and ACT tokens without a supported emotion do not change it.
+ *
+ * @example
+ * activeEmotionOf(['<|ACT {"emotion":"happy"}|>', '<|DELAY 1|>', '<|ACT {"motion":"nod"}|>'])
+ * // => { name: 'happy', intensity: 1 }
+ */
+export function activeEmotionOf(specials: readonly string[]): StreamingControlEmotionPayload | undefined {
+  for (let index = specials.length - 1; index >= 0; index--) {
+    const special = specials[index]!
+    if (!actParser.match(special))
+      continue
+
+    const token = actParser.parse(special)
+    const emotion = token && normalizeActPayload(token.payload).emotion
+    if (emotion)
+      return emotion
+  }
+
+  return undefined
 }

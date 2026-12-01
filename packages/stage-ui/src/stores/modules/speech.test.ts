@@ -1,5 +1,7 @@
+import type { TtsRequest } from '@proj-airi/pipelines-audio'
 import type { Session, User } from 'better-auth'
 
+import { createOpenAI } from '@xsai-ext/providers/create'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
@@ -890,6 +892,46 @@ describe('vOICEVOX provider defaults', () => {
       rejectActive?.(new Error('test cleanup'))
       await active
     }
+  })
+})
+
+describe('speech output of an OpenAI-compatible provider', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** Synthesizes one segment and returns the JSON body that the provider received. */
+  async function requestBodyOf(precedingSpecials: readonly string[]): Promise<Record<string, unknown>> {
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array([0])))
+    vi.stubGlobal('fetch', fetch)
+    // The provider definition creates the same client for its API key and base URL.
+    vi.spyOn(useProviderStore(), 'getProviderInstance').mockResolvedValue(createOpenAI('key', 'https://example.com/v1/'))
+    const output = useSpeechStore().createOutput({ sessionId: 'session-1', turnId: 'turn-1' }, { provider: 'openai-compatible-audio-speech', model: 'tts-1', voice_id: 'voice' }, { playback: {} as never }, {} as AudioContext)
+    if (!('synthesize' in output))
+      throw new Error('Expected an output that synthesizes each segment')
+    const request: TtsRequest = { turnId: 'turn-1', streamId: 'stream', intentId: 'intent', segmentId: 'segment-1', sequence: 0, text: 'Hello.', special: null, precedingSpecials, reason: 'hard', priority: 0, createdAt: 0 }
+
+    await output.synthesize(request, new AbortController().signal)
+
+    return JSON.parse(String(fetch.mock.calls[0]![1]!.body))
+  }
+
+  it('sends the emotion that applies to the segment', async () => {
+    const body = await requestBodyOf(['<|ACT {"emotion":"happy"}|>', '<|ACT {"emotion":{"name":"sad","intensity":0.4}}|>'])
+
+    expect(body.input).toBe('Hello.')
+    expect(body.voice).toBe('voice')
+    expect(body.airi_emotion).toEqual({ name: 'sad', intensity: 0.4 })
+  })
+
+  it('sends no emotion before an ACT token sets one', async () => {
+    const body = await requestBodyOf(['<|DELAY 1|>'])
+
+    expect(body).not.toHaveProperty('airi_emotion')
   })
 })
 

@@ -6,6 +6,7 @@ import type { AiriExtension } from '../../types/airiCard'
 import type { VoiceCatalogConfiguration, VoiceCatalogIdentity, VoiceInfo } from '../providers/provider'
 
 import { errorMessageFrom } from '@moeru/std'
+import { activeEmotionOf } from '@proj-airi/pipelines-audio'
 import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { refManualReset } from '@vueuse/core'
 import { generateSpeech } from '@xsai/generate-speech'
@@ -733,7 +734,11 @@ export const useSpeechStore = defineStore('speech', () => {
       const settings = providerId === OFFICIAL_SPEECH_PROVIDER_ID
         ? { ...config, extraBody: { ...(config.extraBody as Record<string, unknown> | undefined), airi_analytics: { trigger: 'auto', source: 'chat_auto_tts', voice_type: voiceType, turn_id: turn.turnId } } }
         : config
-      const audio = await generateSpeech({ ...client.speech(model, settings), input, voice: voiceId, abortSignal: signal })
+      // The reply sets an emotion with ACT tokens. A server that reads `airi_emotion` can speak each segment with the
+      // emotion that applies to it. The client of this provider drops the settings, so the emotion is a request option.
+      // xsai writes each option into the request body in snake case.
+      const emotion = providerId === 'openai-compatible-audio-speech' ? activeEmotionOf(request.precedingSpecials) : undefined
+      const audio = await generateSpeech({ ...client.speech(model, settings), ...(emotion && { airiEmotion: emotion }), input, voice: voiceId, abortSignal: signal })
       signal.throwIfAborted()
       return new Blob([audio])
     } }

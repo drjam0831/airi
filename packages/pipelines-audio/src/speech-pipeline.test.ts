@@ -260,6 +260,38 @@ describe('createSpeechPipeline', () => {
     ])
   })
 
+  it('gives each TTS request the special tokens that came before its text', async () => {
+    const { playback } = createPlaybackSpy()
+    const happy = '<|ACT {"emotion":"happy"}|>'
+    const sad = '<|ACT {"emotion":"sad"}|>'
+    const requests: TtsRequest[] = []
+
+    const pipeline = createSpeechPipeline<string>({
+      playback,
+      async tts(request) {
+        requests.push(request)
+        return request.text
+      },
+    })
+
+    const intentFinished = new Promise<void>((resolve) => {
+      pipeline.on('onIntentEnd', () => resolve())
+    })
+
+    const intent = pipeline.openIntent()
+    intent.writeSpecial(happy)
+    intent.writeLiteral('I am glad. So glad')
+    intent.writeSpecial(sad)
+    intent.writeLiteral(' Now I am sad.')
+    intent.end()
+
+    await intentFinished
+
+    expect(requests.map(request => request.text)).toEqual(['I am glad.', 'So glad', 'Now I am sad.'])
+    // `sad` follows `So glad`, so it applies from the next request.
+    expect(requests.map(request => request.precedingSpecials)).toEqual([[happy], [happy], [happy, sad]])
+  })
+
   it('does not schedule queued timeline playback after the owning intent is cancelled', async () => {
     const { scheduled, playback, end } = createPlaybackSpy({ autoEnd: false })
 
