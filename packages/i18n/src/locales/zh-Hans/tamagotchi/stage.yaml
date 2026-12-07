@@ -75,6 +75,8 @@ docs:
     sw: 从左下角调整大小
   danmaku: 弹幕机
   pin: 保持置顶
+  pin-chat: 置顶聊天窗
+  pin-chat-and-character: 置顶聊天窗和角色
   fold: 收起聊天
   conversations: 对话
   composer:
@@ -134,6 +136,17 @@ docs:
     output: 输出
     total: 合计
     usage-unavailable: 提供方没有返回这次的 token 用量。
+    reading-unknown: 暂无
+    reading-delta: '回报减已计量：{count} tokens'
+    reading:
+      measured: 已计量
+      reported: 已回报
+      estimated: 估算
+    source:
+      provider-counted: 提供方计数
+      local-tokenizer: 本地分词
+      estimated: 估算
+      unavailable: 不可用
     budget: 压缩阈值
     expand: 展开内容
     collapse: 收起内容
@@ -230,6 +243,7 @@ about:
       open-download-page: 打开下载页面
       download: 下载更新
       download-short: 下载
+      stop-download: 停止下载
       confirm-download: 确认下载
       check-for-updates: 检查更新
       checking: 正在检查...

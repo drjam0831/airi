@@ -76,6 +76,8 @@ docs:
     sw: Resize from the bottom-left corner
   danmaku: Message feed
   pin: Keep on top
+  pin-chat: Keep the chat on top
+  pin-chat-and-character: Keep the chat and the character on top
   fold: Hide chat
   conversations: Chats
   composer:
@@ -135,6 +137,17 @@ docs:
     output: Output
     total: Total
     usage-unavailable: The provider did not report token usage for this request.
+    reading-unknown: Not available
+    reading-delta: 'Reported minus measured: {count} tokens'
+    reading:
+      measured: Measured
+      reported: Reported
+      estimated: Estimated
+    source:
+      provider-counted: provider count
+      local-tokenizer: local tokenizer
+      estimated: estimate
+      unavailable: unavailable
     budget: Compaction threshold
     expand: Show content
     collapse: Hide content
@@ -238,6 +251,7 @@ about:
       open-download-page: Open download page
       download: Download Update
       download-short: Download
+      stop-download: Stop download
       confirm-download: Confirm Download
       check-for-updates: Check for updates
       checking: Checking...
