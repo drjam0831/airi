@@ -33,6 +33,11 @@ vi.mock('../../database/storage', async (importOriginal) => {
   }
 })
 
+// A checkout can have no bundled motion file. Fixed names keep the prompt assertions independent of the files.
+vi.mock('@proj-airi/stage-ui-three/assets/vrm', () => ({
+  motions: { 'greeting': 'greeting.vrma', 'peace-sign': 'peace-sign.vrma' },
+}))
+
 vi.mock('./artistry', async () => {
   const { defineStore } = await import('pinia')
 
@@ -988,6 +993,21 @@ describe('airi-card store', () => {
     expect(cardStore.systemPrompt).toContain('<|ACT {"expression":null}|>')
     expect(cardStore.systemPrompt).not.toContain('"05_Angry"')
     expect(cardStore.systemPrompt).not.toContain('"motions/哭哭.motion3.json"')
+  })
+
+  it('adds the VRM motions to the ACT prompt only for a VRM Avatar Model', async () => {
+    const stageModelStore = useSettingsStageModel()
+    stageModelStore.stageModelSelected = 'preset-live2d-1'
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+
+    const live2dPrompt = cardStore.systemPrompt
+    await cardStore.setActiveCardDefaultAvatarModel('preset-vrm-1')
+
+    expect(live2dPrompt).not.toContain('VRM motions for the current model:')
+    expect(cardStore.systemPrompt).toContain('<|ACT {"motion":"greeting"}|>')
+    expect(cardStore.systemPrompt).toContain('- "peace-sign"')
+    expect(cardStore.getSystemPrompt(cardStore.activeCardId)).toContain('- "peace-sign"')
   })
 
   it('falls back to the first card when the active card is deleted', async () => {

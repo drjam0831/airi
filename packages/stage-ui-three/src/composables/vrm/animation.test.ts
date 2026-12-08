@@ -1,10 +1,11 @@
 import type { VRMCore } from '@pixiv/three-vrm-core'
 
-import { VRMCore as Core, VRMHumanoid } from '@pixiv/three-vrm-core'
-import { AnimationClip, AnimationMixer, Group, Object3D, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three'
+import { VRMAnimation } from '@pixiv/three-vrm-animation'
+import { VRMCore as Core, VRMExpression, VRMExpressionManager, VRMHumanoid } from '@pixiv/three-vrm-core'
+import { AnimationClip, AnimationMixer, Group, NumberKeyframeTrack, Object3D, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { reAnchorRootPositionTrack, useBlink } from './animation'
+import { clipFromVRMAnimation, motionClipFromVRMAnimation, reAnchorRootPositionTrack, useBlink } from './animation'
 
 /** Creates a real normalized rig without a model file or a renderer. */
 function createRig() {
@@ -130,6 +131,32 @@ describe('reAnchorRootPositionTrack', () => {
     expect(position.values[2]).toBeCloseTo(2.8)
     expect(position.values[3]).toBeCloseTo(1.8)
     expect(Array.from(rotation.values)).toEqual(originalRotation)
+  })
+})
+
+describe('motionClipFromVRMAnimation', () => {
+  it('keeps the humanoid tracks and leaves out the expression tracks', async () => {
+    const { vrm, hips } = createRig()
+    const expressionManager = new VRMExpressionManager()
+    expressionManager.registerExpression(new VRMExpression('happy'))
+    const vrmWithFace = new Core({ scene: vrm.scene, humanoid: vrm.humanoid, meta: vrm.meta, expressionManager })
+    const animation = new VRMAnimation()
+    animation.duration = 2
+    // The same hips height as the rig, so the tracks keep their scale.
+    animation.restHipsPosition.set(0, vrm.humanoid.normalizedRestPose.hips!.position![1], 0)
+    animation.humanoidTracks.translation.set('hips', new VectorKeyframeTrack('.position', [0, 2], [0, 0.4, 0, 0, 0.9, 0]))
+    animation.humanoidTracks.rotation.set('hips', new QuaternionKeyframeTrack('.quaternion', [0, 2], [0, 0, 0, 1, 0, 0, 0, 1]))
+    animation.expressionTracks.preset.set('happy', new NumberKeyframeTrack('.weight', [0, 2], [0, 1]))
+
+    const fullClip = await clipFromVRMAnimation(vrmWithFace, animation)
+    const motionClip = motionClipFromVRMAnimation(vrmWithFace, animation)
+
+    // The full clip proves that this rig can bind the expression track.
+    expect(fullClip?.tracks.map(track => track.name)).toContain(expressionManager.getExpressionTrackName('happy'))
+    expect(motionClip.tracks.map(track => track.name)).toEqual([`${hips.name}.position`, `${hips.name}.quaternion`])
+    expect(motionClip.duration).toBe(2)
+    // The motion starts in a crouch. The clip keeps this height.
+    expect(motionClip.tracks[0].values[1]).toBeCloseTo(0.4)
   })
 })
 

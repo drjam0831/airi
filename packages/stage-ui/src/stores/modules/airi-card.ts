@@ -18,6 +18,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { inspectLive2DModelControls } from '@proj-airi/stage-ui-live2d/controls/manifest'
 import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/policy'
+import { motions as bundledVrmMotions } from '@proj-airi/stage-ui-three/assets/vrm'
 import { useLocalStorage } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
@@ -29,6 +30,7 @@ import { toast } from 'vue-sonner'
 
 import { DEFAULT_ARTISTRY_WIDGET_SPAWNING_PROMPT } from '../../constants/prompts/character-defaults'
 import { formatLive2DActPrompt } from '../../constants/prompts/live2d-act'
+import { formatVrmActPrompt } from '../../constants/prompts/vrm-act'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
@@ -154,6 +156,9 @@ const emptyAvatarModels: readonly CharacterAvatarModelReference[] = Object.freez
 const emptyLive2DExpressions: readonly Live2DExpressionControl[] = Object.freeze([])
 const emptyLive2DMotions: readonly Live2DMotionControl[] = Object.freeze([])
 const emptyLive2DModelControls: Live2DModelControls = { expressions: [], motions: [] }
+/** The motions that the Stage registers for every VRM model. The prompt lists the same names. */
+const vrmMotionNames: readonly string[] = Object.freeze(Object.keys(bundledVrmMotions))
+const emptyVrmMotionNames: readonly string[] = Object.freeze([])
 
 /**
  * Returns the Display Model ID that a card stored before Avatar Models existed.
@@ -174,6 +179,7 @@ function resolveSystemPrompt(
   card: AiriCard | undefined,
   expressions: readonly Live2DExpressionControl[],
   motions: readonly Live2DMotionControl[],
+  vrmMotions: readonly string[],
 ): string {
   if (!card)
     return ''
@@ -187,6 +193,7 @@ function resolveSystemPrompt(
     card.scenario,
     card.extensions.airi.modules.artistry?.widgetInstruction,
     formatLive2DActPrompt(expressions, motions),
+    formatVrmActPrompt(vrmMotions),
   ].filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
 
   return systemPromptParts.join('\n\n')
@@ -283,6 +290,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       { kind: 'motion', id: motion.fileName },
     ))
   })
+
+  const activeVrmMotionNames = computed(() => selectedAvatarModel.value?.type === 'vrm' ? vrmMotionNames : emptyVrmMotionNames)
 
   function resolveDefaultAvatarModelId(card = activeCard.value) {
     const defaultAvatarModelId = card?.extensions.airi.defaultAvatarModelId
@@ -1661,10 +1670,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   function getSystemPrompt(characterId: string) {
     // Live2D controls are inspected only for the active Avatar Model. Another
     // Character gets its prompt without ACT controls until it becomes active.
+    // VRM motions play on the Stage, and the Stage shows the active Avatar Model only.
     if (characterId === activeCardId.value)
-      return resolveSystemPrompt(cards.value.get(characterId), enabledLive2DExpressions.value, enabledLive2DMotions.value)
+      return resolveSystemPrompt(cards.value.get(characterId), enabledLive2DExpressions.value, enabledLive2DMotions.value, activeVrmMotionNames.value)
 
-    return resolveSystemPrompt(cards.value.get(characterId), emptyLive2DExpressions, emptyLive2DMotions)
+    return resolveSystemPrompt(cards.value.get(characterId), emptyLive2DExpressions, emptyLive2DMotions, emptyVrmMotionNames)
   }
 
   /**
@@ -1765,6 +1775,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       activeCard.value,
       enabledLive2DExpressions.value,
       enabledLive2DMotions.value,
+      activeVrmMotionNames.value,
     )),
   }
 }, {

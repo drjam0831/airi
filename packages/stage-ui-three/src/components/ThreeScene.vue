@@ -12,6 +12,7 @@ import type { PresenceBubblePalette, PresenceBubbleState } from '@proj-airi/stag
 import type { TresContext } from '@tresjs/core'
 import type { DirectionalLight, SphericalHarmonics3, Texture, WebGLRenderer, WebGLRenderTarget } from 'three'
 
+import type { PlayMotionOptions } from '../composables/vrm/animation-manager'
 import type { VrmInteractionTarget } from '../composables/vrm/interaction'
 import type { SceneBootstrap, ScenePhase, Vec3 } from '../stores/model-store'
 import type { VrmLifecycleReason } from '../trace'
@@ -95,6 +96,8 @@ const props = withDefaults(defineProps<{
   enableOrbitControls?: boolean
   showAxes?: boolean
   idleAnimation?: string
+  /** URL of the VRMA file of each one-shot motion, by the name that `playMotion` takes. */
+  motions?: Readonly<Record<string, string>>
   paused?: boolean
 }>(), {
   presence: () => presenceBubbleIdle,
@@ -994,6 +997,14 @@ defineExpose({
   setExpression: (expression: string, intensity = 1) => {
     modelRef.value?.setExpression(expression, intensity)
   },
+  /**
+   * Plays a registered motion one time over the idle loop.
+   *
+   * @returns `false` when the motion does not play: no model, no motion with this name, or a motion inside its hold time.
+   */
+  playMotion: (name: string, options?: PlayMotionOptions) => {
+    return modelRef.value?.playMotion(name, options) ?? false
+  },
   // NOTICE: External runtime hooks are intentionally separate from internal VRM model hooks.
   // This public frame hook is reserved for live pose/tracking input and is forwarded to VRMModel
   // without exposing the internal model/material lifecycle hook pipeline.
@@ -1094,6 +1105,7 @@ defineExpose({
         :model-id="requestedModelIdentity?.modelId ?? props.modelId"
         :model-src="requestedModelIdentity?.modelSrc"
         :idle-animation="props.idleAnimation"
+        :motions="props.motions"
         :paused="props.paused"
         :env-select="envSelect"
         :sky-box-intensity="skyBoxIntensity"

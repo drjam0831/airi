@@ -341,6 +341,20 @@ A spoken turn is one IO trace, from the wake word to playback:
 
 A typed turn starts its trace at `Interaction turn`.
 
+## VRM motions
+
+A language model can play a one-shot body motion on a VRM Avatar Model with an ACT token, for example `<|ACT {"motion":"greeting"}|>`.
+
+- `formatVrmActPrompt` in `src/constants/prompts/vrm-act.ts` lists the motion names for the model.
+- The card store adds this text to the system prompt when the selected Avatar Model is a VRM.
+- `Stage.vue` passes the bundled motions to `ThreeScene`. For an ACT token with a `motion` value, it calls `playMotion`.
+- A motion moves the bones only. An `emotion` in the same token still sets the face.
+- A name that is not registered plays nothing. The emotion of the token still applies.
+- `Stage.vue` exposes `playMotion(name)` next to `setExpression`.
+
+The motion names come from `@proj-airi/stage-ui-three/assets/vrm`.
+See the [Stage UI Three README](../stage-ui-three/README.md) for the playback rules and for how to add a motion.
+
 ## Button analytics
 
 Register the shared plugin once in each Vue application:

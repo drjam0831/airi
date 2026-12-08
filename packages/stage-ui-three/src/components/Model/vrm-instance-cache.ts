@@ -1,6 +1,7 @@
 import type { VRM } from '@pixiv/three-vrm'
-import type { AnimationMixer, Group } from 'three'
+import type { Group } from 'three'
 
+import type { VRMAnimationManager } from '../../composables/vrm/animation-manager'
 import type { useVRMEmote } from '../../composables/vrm/expression'
 import type { VrmInteractionColliderSet } from '../../composables/vrm/interaction'
 
@@ -8,10 +9,11 @@ import { getStageThreeRuntimeTraceContext, isStageThreeRuntimeTraceEnabled } fro
 import { stageThreeTraceVrmCacheEvent } from '../../trace/eventa'
 
 export interface ManagedVrmInstance {
+  /** The idle loop and the registered motions. Its clips bind to the bones of `vrm`, so it stays with this instance. */
+  animation: VRMAnimationManager
   emote: ReturnType<typeof useVRMEmote>
   group: Group
   interactionColliders: VrmInteractionColliderSet
-  mixer: AnimationMixer
   modelSrc: string
   scopeKey: string
   vrm: VRM

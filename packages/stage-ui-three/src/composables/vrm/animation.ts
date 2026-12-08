@@ -1,10 +1,9 @@
 import type { VRMAnimation } from '@pixiv/three-vrm-animation'
 import type { VRMCore } from '@pixiv/three-vrm-core'
-import type { AnimationClip } from 'three'
 import type { Ref } from 'vue'
 
-import { createVRMAnimationClip } from '@pixiv/three-vrm-animation'
-import { Object3D, Vector3, VectorKeyframeTrack } from 'three'
+import { createVRMAnimationClip, createVRMAnimationHumanoidTracks } from '@pixiv/three-vrm-animation'
+import { AnimationClip, Object3D, Vector3, VectorKeyframeTrack } from 'three'
 import { randFloat } from 'three/src/math/MathUtils.js'
 import { ref } from 'vue'
 
@@ -45,6 +44,23 @@ export async function clipFromVRMAnimation(vrm?: VRMCore, animation?: VRMAnimati
 
   // create animation clip
   return createVRMAnimationClip(animation, vrm)
+}
+
+/**
+ * Builds the clip of a one-shot motion from the humanoid tracks of a VRMA file.
+ *
+ * The clip binds to the bone names of `vrm`. Build a new clip for each model.
+ *
+ * A VRMA file can also animate expressions and the gaze. The clip leaves these tracks out.
+ * Lip sync, blink, the emote, and eye tracking own these values, and a motion track competes with them in each frame.
+ *
+ * The hips keep the path of the file. Do not pass this clip to {@link reAnchorRootPositionTrack}.
+ * A motion can start away from the rest pose, for example in a crouch, and the anchor then lifts the model off the ground.
+ */
+export function motionClipFromVRMAnimation(vrm: VRMCore, animation: VRMAnimation) {
+  const { translation, rotation } = createVRMAnimationHumanoidTracks(animation, vrm.humanoid, vrm.meta.metaVersion)
+
+  return new AnimationClip('Motion', animation.duration, [...translation.values(), ...rotation.values()])
 }
 
 /**

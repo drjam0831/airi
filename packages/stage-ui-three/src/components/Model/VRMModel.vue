@@ -18,6 +18,7 @@ import type {
   WebGLRenderer,
 } from 'three'
 
+import type { PlayMotionOptions } from '../../composables/vrm/animation-manager'
 import type {
   VrmDisposeHookContext,
   VrmFrameHookContext,
@@ -34,7 +35,6 @@ import { VRMUtils } from '@pixiv/three-vrm'
 import { useLoop, useTresContext } from '@tresjs/core'
 import { until } from '@vueuse/core'
 import {
-  AnimationMixer,
   Box3,
   MathUtils,
   Mesh,
@@ -70,10 +70,12 @@ import {
 import {
   clipFromVRMAnimation,
   loadVRMAnimation,
+  motionClipFromVRMAnimation,
   reAnchorRootPositionTrack,
   useBlink,
   useIdleEyeSaccades,
 } from '../../composables/vrm/animation'
+import { VRMAnimationManager } from '../../composables/vrm/animation-manager'
 import { loadVrm } from '../../composables/vrm/core'
 import { useVRMEmote } from '../../composables/vrm/expression'
 import { createVrmInteractionColliders } from '../../composables/vrm/interaction'
@@ -102,7 +104,7 @@ import {
   * - modelId: stable display model identity
   * - modelSrc: model src string to load model asset
   * - idleAnimation: animation src for model
-  * - loadAnimations: TBC
+  * - motions: one-shot motion srcs by name
   * - paused: if the animation is paused
   * - nprIrrSH: Spherical Harmonics computed from the sky box, used for IBL
   *
@@ -123,7 +125,11 @@ const props = withDefaults(defineProps<{
   modelId: string
   modelSrc?: string
   idleAnimation: string
-  // loadAnimations?: string[]
+  /**
+   * URL of the VRMA file of each one-shot motion, by the name that `playMotion` takes.
+   * A name registers one time for each model instance. A new name registers when this value changes.
+   */
+  motions?: Readonly<Record<string, string>>
   paused?: boolean
 
   envSelect: string
@@ -139,6 +145,7 @@ const props = withDefaults(defineProps<{
 
   camera: PerspectiveCamera
 }>(), {
+  motions: () => ({}),
   paused: false,
 })
 /*
@@ -164,7 +171,7 @@ const {
   modelId,
   modelSrc,
   idleAnimation,
-  // loadAnimations, // TBC
+  motions,
   paused,
 
   envSelect,
@@ -195,7 +202,12 @@ let loadSequence = 0
 const raycaster = new Raycaster()
 
 // Animation related ref
-const vrmAnimationMixer = ref<AnimationMixer>()
+// shallowRef: the manager owns a mixer and its actions. A deep ref wraps them in proxies.
+const vrmAnimation = shallowRef<VRMAnimationManager>()
+/** The manager that receives motion clips, and the model whose bones the clips bind to. */
+type MotionTarget = Pick<ManagedVrmInstance, 'animation' | 'vrm'>
+/** Runs the motion loads one after the other, so two runs do not load the same file. */
+let motionLoads = Promise.resolve()
 const { onBeforeRender, stop, start } = useLoop()
 
 const vrmHooks: readonly VrmHook[] = resolveInternalVrmHooks()
@@ -269,7 +281,7 @@ function emitVrmLoadError(reason: VrmLifecycleReason, startedAt: number, error: 
     modelSrc: modelSrc.value,
     reason,
     rendererMemory: createThreeRendererMemorySnapshot(getRendererInstance()),
-    sceneSummary: createVrmSceneSummarySnapshot({ mixer: vrmAnimationMixer.value, vrm: vrm.value }),
+    sceneSummary: createVrmSceneSummarySnapshot({ mixer: vrmAnimation.value?.mixer, vrm: vrm.value }),
     ts: performance.now(),
   })
 }
@@ -307,20 +319,20 @@ function getManagedVrmScopeKey() {
 }
 
 function getActiveManagedVrmInstance() {
-  if (!modelSrc.value || !vrm.value || !vrmGroup.value || !vrmAnimationMixer.value || !vrmEmote.value)
+  if (!modelSrc.value || !vrm.value || !vrmGroup.value || !vrmAnimation.value || !vrmEmote.value)
     return undefined
 
   return createManagedVrmInstance({
+    animation: vrmAnimation.value,
     emote: vrmEmote.value,
     group: vrmGroup.value,
     interactionColliders: interactionColliders.value!,
-    mixer: vrmAnimationMixer.value,
     vrm: vrm.value,
   })
 }
 
 function clearActiveManagedVrmRefs() {
-  vrmAnimationMixer.value = undefined
+  vrmAnimation.value = undefined
   vrmEmote.value = undefined
   vrm.value = undefined
   vrmGroup.value = undefined
@@ -342,7 +354,7 @@ function applyManagedVrmInstance(instance: ManagedVrmInstance) {
   applyModelTransform(instance.group)
   vrm.value = instance.vrm
   vrmGroup.value = instance.group
-  vrmAnimationMixer.value = instance.mixer
+  vrmAnimation.value = instance.animation
   vrmEmote.value = instance.emote
   interactionColliders.value = instance.interactionColliders
 }
@@ -352,7 +364,7 @@ function destroyManagedVrmInstance(instance?: ManagedVrmInstance) {
     return
 
   instance.emote.dispose()
-  instance.mixer.stopAllAction()
+  instance.animation.dispose()
   instance.interactionColliders.dispose()
   disposeDetachedVrm(instance.vrm, instance.group)
 }
@@ -464,7 +476,7 @@ function bindManagedVrmInstanceRenderLoop() {
     const tracingEnabled = traceStart > 0
 
     const animationMixerMs = measureFrameStep(tracingEnabled, () => {
-      vrmAnimationMixer.value?.update(delta)
+      vrmAnimation.value?.update(delta)
     })
     const activeVrm = vrm.value
     const activeVrmGroup = vrmGroup.value
@@ -560,6 +572,37 @@ function commitManagedVrmInstance(
   bindManagedVrmInstanceRenderLoop()
   emit('loaded', modelSrc.value!)
   modelLoaded.value = true
+  // A reused instance keeps its motions. The run then loads only the names that it lacks.
+  queueMotionLoads(instance)
+}
+
+/**
+ * Loads each motion file that the instance does not hold, and registers its clip.
+ *
+ * It runs after the model is in the scene, so the motion files do not delay the first frame.
+ * `playMotion` finds no motion while its file loads. The caller then continues without the motion.
+ */
+async function loadMissingMotions(target: MotionTarget) {
+  for (const [name, url] of Object.entries(motions.value)) {
+    // A model switch disposes the manager. The other files are then of no use.
+    if (target.animation.disposed)
+      return
+    if (target.animation.hasMotion(name))
+      continue
+
+    try {
+      const animation = await loadVRMAnimation(url)
+      if (animation && !target.animation.disposed)
+        target.animation.registerMotion(name, motionClipFromVRMAnimation(target.vrm, animation))
+    }
+    catch (error) {
+      console.warn(`Failed to load the VRM motion "${name}"`, error)
+    }
+  }
+}
+
+function queueMotionLoads(target: MotionTarget) {
+  motionLoads = motionLoads.then(() => loadMissingMotions(target))
 }
 
 // clean the previous vrm model loaded
@@ -585,7 +628,7 @@ function componentCleanUp(
       modelSrc: modelSrc.value,
       reason,
       rendererMemory: createThreeRendererMemorySnapshot(rendererInstance),
-      sceneSummary: createVrmSceneSummarySnapshot({ mixer: activeInstance?.mixer, vrm: activeInstance?.vrm }),
+      sceneSummary: createVrmSceneSummarySnapshot({ mixer: activeInstance?.animation.mixer, vrm: activeInstance?.vrm }),
       ts: startedAt,
     })
   }
@@ -717,7 +760,7 @@ async function loadModel() {
   const loadStartedAt = performance.now()
   let nextVrm: VRM | undefined
   let nextVrmGroup: Group | undefined
-  let nextVrmAnimationMixer: AnimationMixer | undefined
+  let nextVrmAnimation: VRMAnimationManager | undefined
   let nextVrmEmote: ReturnType<typeof useVRMEmote> | undefined
   let didCommitLoad = false
 
@@ -758,7 +801,7 @@ async function loadModel() {
 
         nextVrm = reusableInstance.vrm
         nextVrmGroup = reusableInstance.group
-        nextVrmAnimationMixer = reusableInstance.mixer
+        nextVrmAnimation = reusableInstance.animation
         nextVrmEmote = reusableInstance.emote
 
         runVrmLoadHooks({
@@ -778,7 +821,7 @@ async function loadModel() {
             modelSrc: modelSrc.value,
             reason: currentLoadReason,
             rendererMemory: createThreeRendererMemorySnapshot(getRendererInstance()),
-            sceneSummary: createVrmSceneSummarySnapshot({ mixer: reusableInstance.mixer, vrm: reusableInstance.vrm }),
+            sceneSummary: createVrmSceneSummarySnapshot({ mixer: reusableInstance.animation.mixer, vrm: reusableInstance.vrm }),
             ts: performance.now(),
           })
         }
@@ -842,8 +885,7 @@ async function loadModel() {
     reAnchorRootPositionTrack(clip, _vrm)
 
     // play animation
-    nextVrmAnimationMixer = new AnimationMixer(_vrm.scene)
-    nextVrmAnimationMixer.clipAction(clip).play()
+    nextVrmAnimation = new VRMAnimationManager(_vrm.scene, clip)
 
     nextVrmEmote = useVRMEmote(_vrm)
 
@@ -914,10 +956,10 @@ async function loadModel() {
     const nextInteractionColliders = createVrmInteractionColliders(_vrm)
 
     commitManagedVrmInstance(createManagedVrmInstance({
+      animation: nextVrmAnimation,
       emote: nextVrmEmote,
       group: _vrmGroup,
       interactionColliders: nextInteractionColliders,
-      mixer: nextVrmAnimationMixer,
       vrm: _vrm,
     }), currentLoadReason)
     didCommitLoad = true
@@ -928,7 +970,7 @@ async function loadModel() {
         modelSrc: modelSrc.value,
         reason: currentLoadReason,
         rendererMemory: createThreeRendererMemorySnapshot(getRendererInstance()),
-        sceneSummary: createVrmSceneSummarySnapshot({ mixer: vrmAnimationMixer.value, vrm: _vrm }),
+        sceneSummary: createVrmSceneSummarySnapshot({ mixer: vrmAnimation.value?.mixer, vrm: _vrm }),
         ts: performance.now(),
       })
     }
@@ -945,7 +987,7 @@ async function loadModel() {
       }
 
       nextVrmEmote?.dispose()
-      nextVrmAnimationMixer?.stopAllAction()
+      nextVrmAnimation?.dispose()
       disposeDetachedVrm(nextVrm, nextVrmGroup)
     }
     if (!isLoadRequestCurrent(requestId))
@@ -1049,6 +1091,11 @@ onMounted(async () => {
   watch(focusPos, (newPos) => {
     idleEyeSaccades.instantUpdate(vrm.value, newPos)
   }, { immediate: true })
+  // The commit of a model loads the motions of that time. This watcher loads the names that arrive later.
+  watch(motions, () => {
+    if (vrmAnimation.value && vrm.value)
+      queueMotionLoads({ animation: vrmAnimation.value, vrm: vrm.value })
+  })
 })
 
 onUnmounted(() => {
@@ -1110,6 +1157,14 @@ defineExpose({
   getInteractionColliders: () => interactionColliders.value?.colliders ?? [],
   setExpression(expression: string, intensity = 1) {
     vrmEmote.value?.setEmotionWithResetAfter(expression, 3000, intensity)
+  },
+  /**
+   * Plays a registered motion one time over the idle loop.
+   *
+   * @returns `false` when the motion does not play: no model, no motion with this name, or a motion inside its hold time.
+   */
+  playMotion(name: string, options?: PlayMotionOptions) {
+    return vrmAnimation.value?.playMotion(name, options) ?? false
   },
   // NOTICE: This runtime frame hook is intentionally separate from internal VRM model hooks.
   // External callers use it for live pose/tracking input; internal hooks remain reserved for

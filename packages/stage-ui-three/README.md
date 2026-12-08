@@ -16,6 +16,7 @@ Three.js runtime components, stores, composables, and diagnostics used by AIRI s
 - `useModelStore`: Pinia store for Three scene and model configuration.
 - `@proj-airi/stage-ui-three/trace`: local Eventa trace bus and snapshot helpers.
 - `@proj-airi/stage-ui-three/composables/vrm`: VRM loading and animation helpers.
+- `@proj-airi/stage-ui-three/assets/vrm`: the bundled idle loop and one-shot motions.
 - `@proj-airi/stage-ui-three/utils/vrm-preview`: one-off VRM preview rendering.
 - `composables/hit-test` and `composables/render-target`: renderer readback helpers.
 
@@ -31,6 +32,21 @@ VRM runtime management is explicit in this package.
 - Fresh loads prepare the next VRM off-screen, then commit it into the active scene once ready.
 
 This keeps ordinary remounts and HMR from immediately forcing deep VRM disposal, while still making model switches deterministic.
+
+## VRM Motions
+
+`ThreeScene` plays one-shot VRMA motions over the idle loop.
+
+- Pass `motions` to `ThreeScene`, as the URL of a VRMA file by motion name. `assets/vrm` exports the bundled set.
+- Call `playMotion(name)` on the `ThreeScene` instance. It returns `false` when the motion does not play.
+- The motion files load after the model is in the scene. `playMotion` returns `false` for a motion that is not loaded.
+- `VRMAnimationManager` in `composables/vrm/animation-manager.ts` owns the mixer of one model. It cross-fades into the motion and back to the idle loop.
+- A motion keeps the body for 3 seconds. A request inside this time changes nothing. The `holdSeconds` option of `playMotion` sets another time.
+- A motion clip has the humanoid tracks only. Lip sync, blink, the emote, and eye tracking keep the expressions and the gaze.
+- A motion clip binds to the bones of one model, so each `ManagedVrmInstance` holds its own manager.
+
+To add a bundled motion, put the VRMA file in `src/assets/vrm/animations/motions`. The README of that folder gives the naming and license rules.
+The file name without the extension is the name that a language model writes in `<|ACT {"motion":"..."}|>`.
 
 ## Lip-Sync Boundary
 

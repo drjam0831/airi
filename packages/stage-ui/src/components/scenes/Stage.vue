@@ -18,7 +18,7 @@ import { MMDScene } from '@proj-airi/stage-ui-mmd'
 import { SpineScene } from '@proj-airi/stage-ui-spine'
 import { TachieScene } from '@proj-airi/stage-ui-tachie'
 import { ThreeScene } from '@proj-airi/stage-ui-three'
-import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
+import { animations, motions as vrmMotions } from '@proj-airi/stage-ui-three/assets/vrm'
 import { createQueue } from '@proj-airi/stream-kit'
 import { Callout } from '@proj-airi/ui'
 import { useBroadcastChannel, useEventListener } from '@vueuse/core'
@@ -345,6 +345,13 @@ chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
       else if (act.expression) {
         await live2d.expressions.execute(act.expression)
       }
+    }
+
+    // A VRM motion moves the bones only. The emotion below still sets the face, also when no motion has this name.
+    if (stageModelRenderer.value === 'vrm' && act.motion) {
+      const played = vrmViewerRef.value?.playMotion(act.motion) ?? false
+      // eslint-disable-next-line no-console
+      console.debug('motion detected', { name: act.motion, played })
     }
 
     if (act.emotion && !explicitLive2DMotion) {
@@ -702,6 +709,17 @@ defineExpose({
       await vrmViewerRef.value?.setExpression(expression, intensity)
     }
   },
+  /**
+   * Plays a registered VRM motion one time.
+   *
+   * @returns `false` when the motion does not play, for example with another renderer or an unknown name.
+   */
+  playMotion: (name: string) => {
+    if (stageModelRenderer.value !== 'vrm')
+      return false
+
+    return vrmViewerRef.value?.playMotion(name) ?? false
+  },
 })
 </script>
 
@@ -742,6 +760,7 @@ defineExpose({
         :model-src="stageModelSelectedUrl"
         :cursor-position="cursorPosition"
         :idle-animation="animations.idleLoop.toString()"
+        :motions="vrmMotions"
         :paused="paused"
         :show-axes="stageViewControlsEnabled"
         :enable-orbit-controls="props.enableOrbitControls"
